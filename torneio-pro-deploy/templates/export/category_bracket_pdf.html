@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Chave {{ category.name }} - {{ tournament.name }}</title>
+<style>
+@page { size: A4 landscape; margin: 1.5cm; }
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 10px; color: #1a1a1a; margin: 0; padding: 0; }
+.header { text-align: center; margin-bottom: 1rem; border-bottom: 2px solid #2c3e50; padding-bottom: 0.5rem; }
+.header h1 { margin: 0; font-size: 1.8rem; color: #2c3e50; }
+.header .meta { font-size: 0.85rem; color: #555; margin-top: 0.25rem; }
+.bracket-container { display: flex; flex-direction: row; gap: 1.5rem; overflow-x: auto; }
+.bracket-round { flex: 0 0 auto; min-width: 220px; }
+.bracket-round h3 { font-size: 0.85rem; text-transform: uppercase; color: #2c3e50; border-bottom: 1px solid #ddd; padding-bottom: 0.25rem; margin-bottom: 0.5rem; text-align: center; }
+.bracket-match { background: #fff; border: 1px solid #e0e0e0; border-radius: 4px; padding: 0.4rem; margin-bottom: 0.5rem; position: relative; }
+.bracket-match.bye { background: #f8f9fa; border-color: #dee2e6; }
+.bracket-match.finished { border-left: 3px solid #27ae60; }
+.match-teams { display: flex; flex-direction: column; gap: 0.25rem; }
+.team-slot { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0; min-height: 22px; }
+.team-slot.winner { font-weight: 600; color: #27ae60; }
+.team-logo { width: 18px; height: 18px; object-fit: cover; border-radius: 3px; flex-shrink: 0; }
+.team-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; }
+.team-class { font-size: 0.7rem; color: #666; background: #f0f0f0; padding: 1px 4px; border-radius: 3px; white-space: nowrap; }
+.vs { text-align: center; color: #999; font-size: 0.75rem; font-weight: bold; margin: 0.1rem 0; }
+.score-display { font-weight: bold; color: #2c3e50; font-size: 0.85rem; min-width: 24px; text-align: right; }
+.match-result { margin-top: 0.3rem; text-align: right; }
+.badge { font-size: 0.65rem; padding: 1px 6px; border-radius: 3px; }
+.badge-winner { background: #d4edda; color: #155724; }
+.badge-bye { background: #e2e3e5; color: #383d41; }
+.badge-draw { background: #fff3cd; color: #856404; }
+.empty-state { text-align: center; color: #999; padding: 2rem; font-style: italic; }
+.footer { margin-top: 1.5rem; text-align: center; font-size: 0.7rem; color: #999; border-top: 1px solid #eee; padding-top: 0.5rem; }
+@media print { .no-print { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="header">
+<h1>{{ tournament.name }}</h1>
+<div class="meta">Chave: {{ category.name }} &bull; Código: {{ tournament.access_code }} &bull; Gerado em {{ now.strftime('%d/%m/%Y %H:%M') }}</div>
+</div>
+
+{% if rounds %}
+<div class="bracket-container">
+{% for rnum in rounds.keys()|sort %}
+<div class="bracket-round">
+<h3>Rodada {{ rnum }}</h3>
+{% for m in rounds[rnum] %}
+<div class="bracket-match {% if m.is_finished %}finished{% endif %} {% if m.is_bye %}bye{% endif %}">
+<div class="match-teams">
+<div class="team-slot {% if m.team1_id and m.winner_id == m.team1_id %}winner{% endif %}">
+{% if m.team1 %}
+{% if m.team1.image_url %}<img src="{{ m.team1.image_url }}" alt="{{ m.team1.name }}" class="team-logo">{% endif %}
+<span class="team-name">{{ m.team1.name }}</span>
+<span class="team-class">{{ m.team1.get_display_class() }}</span>
+{% else %}<span class="team-name">—</span>{% endif %}
+{% if m.team1_id and m.is_finished %}<span class="score-display">{{ m.get_score(m.team1_id) }}</span>{% endif %}
+</div>
+<div class="vs">vs</div>
+<div class="team-slot {% if m.team2_id and m.winner_id == m.team2_id %}winner{% endif %}">
+{% if m.team2 %}
+{% if m.team2.image_url %}<img src="{{ m.team2.image_url }}" alt="{{ m.team2.name }}" class="team-logo">{% endif %}
+<span class="team-name">{{ m.team2.name }}</span>
+<span class="team-class">{{ m.team2.get_display_class() }}</span>
+{% else %}<span class="team-name">BYE</span>{% endif %}
+{% if m.team2_id and m.is_finished %}<span class="score-display">{{ m.get_score(m.team2_id) }}</span>{% endif %}
+</div>
+</div>
+{% if m.is_finished %}
+<div class="match-result">
+{% if m.winner %}<span class="badge badge-winner">Vencedor: {{ m.winner.name }}</span>{% elif m.is_bye %}<span class="badge badge-bye">Avança automaticamente</span>{% else %}<span class="badge badge-draw">Empate</span>{% endif %}
+</div>
+{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endfor %}
+</div>
+{% else %}
+<div class="empty-state">Chave de "{{ category.name }}" ainda não foi gerada.</div>
+{% endif %}
+
+<div class="footer">TorneioPro — {{ now.year }} — Página gerada automaticamente</div>
+</body>
+</html>

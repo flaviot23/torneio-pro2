@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Ranking Global - {{ tournament.name }}</title>
+<style>
+@page { size: A4 landscape; margin: 1.5cm; }
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 9px; color: #1a1a1a; margin: 0; padding: 0; }
+.header { text-align: center; margin-bottom: 1rem; border-bottom: 2px solid #2c3e50; padding-bottom: 0.5rem; }
+.header h1 { margin: 0; font-size: 1.6rem; color: #2c3e50; }
+.header .meta { font-size: 0.8rem; color: #555; margin-top: 0.25rem; }
+.table-container { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+th, td { border: 1px solid #ddd; padding: 0.3rem 0.4rem; text-align: center; vertical-align: middle; }
+th { background: #2c3e50; color: #fff; font-weight: 600; text-transform: uppercase; font-size: 0.7rem; }
+tr:nth-child(even) { background: #f8f9fa; }
+tr:hover { background: #eef2f7; }
+.team-cell { text-align: left; display: flex; align-items: center; gap: 0.4rem; }
+.team-logo { width: 20px; height: 20px; object-fit: cover; border-radius: 3px; }
+.team-name { font-weight: 500; }
+.team-class { font-size: 0.7rem; color: #666; }
+.disqualified { color: #c0392b; font-weight: 600; }
+.position-1 { background: #fff3cd !important; font-weight: bold; }
+.position-2 { background: #e2e3e5 !important; font-weight: bold; }
+.position-3 { background: #f5e6cc !important; font-weight: bold; }
+.empty-state { text-align: center; color: #999; padding: 2rem; font-style: italic; }
+.footer { margin-top: 1.5rem; text-align: center; font-size: 0.7rem; color: #999; border-top: 1px solid #eee; padding-top: 0.5rem; }
+@media print { .no-print { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="header">
+<h1>{{ tournament.name }}</h1>
+<div class="meta">Ranking Global &bull; Código: {{ tournament.access_code }} &bull; Gerado em {{ now.strftime('%d/%m/%Y %H:%M') }}</div>
+</div>
+
+{% if ranks %}
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th style="width:40px">Pos.</th>
+<th style="width:30px">Logo</th>
+<th>Equipe</th>
+<th style="width:140px">Modalidade</th>
+<th style="width:120px">Turma</th>
+<th style="width:40px">Pts</th>
+<th style="width:30px">J</th>
+<th style="width:30px">V</th>
+<th style="width:30px">E</th>
+<th style="width:30px">D</th>
+<th style="width:40px">GP</th>
+<th style="width:40px">GC</th>
+<th style="width:40px">SG</th>
+</tr>
+</thead>
+<tbody>
+{% for r in ranks %}
+<tr class="{% if r.position == 1 %}position-1{% elif r.position == 2 %}position-2{% elif r.position == 3 %}position-3{% endif %}">
+<td><strong>{{ r.position or '—' }}</strong></td>
+<td>{% if r.team.image_url %}<img src="{{ r.team.image_url }}" alt="{{ r.team.name }}" class="team-logo">{% else %}—{% endif %}</td>
+<td class="team-cell">
+<span class="team-name">{{ r.team.name }}</span>
+<span class="team-class">{{ r.team.get_display_class() }}</span>
+{% if r.team.disqualified %}<span class="disqualified"> (DESCLASSIFICADA)</span>{% endif %}
+</td>
+<td>{{ r.team.category.name }}</td>
+<td>{{ r.team.get_display_class() }}</td>
+<td>{{ r.points }}</td>
+<td>{{ r.matches_played }}</td>
+<td>{{ r.wins }}</td>
+<td>{{ r.draws }}</td>
+<td>{{ r.losses }}</td>
+<td>{{ r.goals_for }}</td>
+<td>{{ r.goals_against }}</td>
+<td>{{ r.goal_difference }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<div class="empty-state">Ranking global ainda não disponível.</div>
+{% endif %}
+
+<div class="footer">TorneioPro — {{ now.year }} — Página gerada automaticamente</div>
+</body>
+</html>

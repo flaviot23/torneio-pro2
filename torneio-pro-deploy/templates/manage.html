@@ -1,0 +1,908 @@
+{% extends "base.html" %}
+{% block title %}{{ tournament.name }} - Gerenciar{% endblock %}
+
+{% block content %}
+<div class="manage-header">
+<div>
+{% if tournament.logo_url %}
+<img src="{{ tournament.logo_url }}" alt="{{ tournament.name }}" style="height:60px;width:auto;border-radius:8px;margin-bottom:.5rem;">
+{% endif %}
+<h1>{{ tournament.name }}</h1>
+<p class="muted">Código: <strong>{{ tournament.access_code }}</strong> · {{ tournament.categories.filter_by(is_active=True).count() }} categorias · {{ total_teams }} equipes</p>
+</div>
+<div class="manage-actions">
+<a href="{{ url_for('public_view', tournament_id=tournament.id) }}" target="_blank" class="btn btn-outline">Ver Público</a>
+<a href="{{ url_for('guest_register', tournament_id=tournament.id) }}" target="_blank" class="btn btn-primary">Inscrição Pública</a>
+<a href="{{ url_for('edit_tournament', tournament_id=tournament.id) }}" class="btn btn-outline">Editar Torneio</a>
+<a href="{{ url_for('dashboard') }}" class="btn btn-ghost">Dashboard</a>
+</div>
+</div>
+
+<nav class="tab-nav" aria-label="Abas de gerenciamento">
+<a href="{{ url_for('manage_tournament', tournament_id=tournament.id, tab='overview') }}" class="{% if active_tab=='overview' %}active{% endif %}">Visão Geral</a>
+<a href="{{ url_for('categories', tournament_id=tournament.id) }}" class="{% if active_tab=='categories' %}active{% endif %}">Modalidades</a>
+<a href="{{ url_for('classes', tournament_id=tournament.id) }}" class="{% if active_tab=='classes' %}active{% endif %}">Turmas/Séries</a>
+<a href="{{ url_for('teams', tournament_id=tournament.id) }}" class="{% if active_tab=='teams' %}active{% endif %}">Equipes</a>
+<a href="{{ url_for('seeds', tournament_id=tournament.id) }}" class="{% if active_tab=='seeds' %}active{% endif %}">Cabeças de Chave</a>
+<a href="{{ url_for('brackets', tournament_id=tournament.id) }}" class="{% if active_tab=='brackets' %}active{% endif %}">Chave Global</a>
+<a href="{{ url_for('category_brackets', tournament_id=tournament.id) }}" class="{% if active_tab=='category_brackets' %}active{% endif %}">Chaves por Modalidade</a>
+<a href="{{ url_for('ranking', tournament_id=tournament.id) }}" class="{% if active_tab=='ranking' %}active{% endif %}">Ranking</a>
+<a href="{{ url_for('admin', tournament_id=tournament.id) }}" class="{% if active_tab=='admin' %}active{% endif %}">Auxiliares</a>
+<a href="{{ url_for('wall', tournament_id=tournament.id) }}" class="{% if active_tab=='wall' %}active{% endif %}">Mural</a>
+<a href="{{ url_for('test_champ', tournament_id=tournament.id) }}" class="{% if active_tab=='test' %}active{% endif %}">Teste Campeonato</a>
+{% if tournament.is_finished %}
+<a href="{{ url_for('tournament_summary', tournament_id=tournament.id) }}" class="{% if active_tab=='summary' %}active{% endif %}">Resumo Final</a>
+{% endif %}
+</nav>
+
+{% if active_tab == 'overview' %}
+{# OVERVIEW #}
+<div class="overview-grid">
+<div class="card">
+<h3>Resumo</h3>
+<dl class="stats">
+<dt>Modalidades</dt><dd>{{ tournament.categories.filter_by(is_active=True).count() }}</dd>
+<dt>Turmas/Séries</dt><dd>{{ tournament.classes.filter_by(is_active=True).count() }}</dd>
+<dt>Equipes Totais</dt><dd>{{ total_teams }}</dd>
+<dt>Chave Global</dt><dd>{% if tournament.brackets_generated_at %}Gerada em {{ tournament.brackets_generated_at.strftime('%d/%m/%Y %H:%M') }}{% else %}Não gerada{% endif %}</dd>
+<dt>Status</dt><dd>{% if tournament.is_finished %}<span class="badge badge-danger" style="font-size:.9rem;padding:.4rem .8rem;">ENCERRADO</span>{% else %}<span class="badge badge-success">Em andamento</span>{% endif %}</dd>
+{% if tournament.is_finished and tournament.finished_at %}<dt>Encerrado em</dt><dd>{{ tournament.finished_at.strftime('%d/%m/%Y %H:%M') }}</dd>{% endif %}
+</dl>
+</div>
+<div class="card">
+<h3>Últimas Publicações no Mural</h3>
+{% if posts %}
+<ul class="post-list">
+{% for p in posts %}
+<li class="{% if p.is_announcement %}announcement{% endif %}">
+<strong>{{ p.title or 'Sem título' }}</strong>
+<p>{{ p.content[:150] }}{% if p.content|length > 150 %}...{% endif %}</p>
+<small>{{ p.author.full_name }} · {{ p.created_at.strftime('%d/%m/%Y %H:%M') }}</small>
+</li>
+{% endfor %}
+</ul>
+{% else %}<p class="muted">Nenhuma publicação.</p>{% endif %}
+</div>
+</div>
+
+{% if not tournament.is_finished %}
+<div class="card mt-2">
+<h3>Encerrar Campeonato</h3>
+<div class="alert alert-warning" style="background:#fff3cd;border:1px solid #fcd34d;color:#92400e;padding:1rem;border-radius:var(--radius-md);margin-bottom:1rem;">
+<strong>⚠️ Ação irreversível sem confirmação extra</strong><br>
+Ao encerrar o campeonato:
+<ul style="margin:.5rem 0 0 1.5rem;">
+<li>Todas as inscrições públicas serão fechadas</li>
+<li>Não será mais possível editar equipes, chaves ou placares</li>
+<li>O campeonato ficará em modo somente leitura (visualização)</li>
+<li>Um resumo final completo será gerado e salvo</li>
+</ul>
+<p class="muted" style="margin-top:.5rem;">Você poderá reabrir depois se necessário (botão "Reabrir" no resumo).</p>
+</div>
+<form method="post" action="{{ url_for('finish_tournament', tournament_id=tournament.id) }}" onsubmit="return confirm('Tem certeza que deseja ENCERRAR o campeonato? Esta ação fecha inscrições e impede edições.')">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="confirm" value="true">
+<button type="submit" class="btn btn-danger btn-lg">🏁 Encerrar Campeonato Agora</button>
+</form>
+</div>
+{% endif %}
+
+{% elif active_tab == 'categories' %}
+{# CATEGORIES #}
+<div class="card">
+<h3>Nova Modalidade</h3>
+<form method="post" action="{{ url_for('categories', tournament_id=tournament.id) }}" novalidate>{{ cat_form.hidden_tag() }}
+<div class="form-row">
+<div class="field"><label for="name">Nome</label>{{ cat_form.name(class="input") }}</div>
+<div class="field"><label for="max_members">Máx. integrantes/equipe</label>{{ cat_form.max_members(class="input") }}</div>
+<div class="field"><label for="max_teams">Máx. equipes (vagas, 0=sem limite)</label>{{ cat_form.max_teams(class="input") }}</div>
+<div class="field"><label for="max_seeds">Máx. cabeças de chave</label>{{ cat_form.max_seeds(class="input") }}</div>
+</div>
+<div class="field"><label for="description">Descrição</label>{{ cat_form.description(class="input", rows=2) }}</div>
+<button type="submit" class="btn btn-primary">Adicionar</button>
+</form>
+</div>
+
+<div class="card mt-2">
+<h3>Modalidades Cadastradas</h3>
+{% if categories %}
+<table class="table">
+<thead><tr><th>Nome</th><th>Descrição</th><th>Máx. Integrantes</th><th>Máx. Vagas</th><th>Máx. Seeds</th><th>Equipes</th><th>Ações</th></tr></thead>
+<tbody>
+{% for c in categories %}
+<tr>
+<td><strong>{{ c.name }}</strong>{% if c.is_custom %} <span class="badge badge-custom">Personalizada</span>{% endif %}</td>
+<td>{{ c.description or '-' }}</td>
+<td>{{ c.max_team_members }}</td>
+<td>{{ c.max_teams if c.max_teams > 0 else '∞' }}</td>
+<td>{{ c.max_seeds }}</td>
+<td>{{ c.teams.filter_by(is_active=True).count() }}</td>
+<td>
+<a href="#" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#editCat{{ c.id }}">Editar</a>
+<form action="{{ url_for('delete_category', tournament_id=tournament.id, cat_id=c.id) }}" method="post" style="display:inline" onsubmit="return confirm('{{ FM.CAT_DELETE }}')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger btn-sm">Excluir</button></form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhuma modalidade. Adicione acima ou use o botão abaixo.</p>{% endif %}
+<div class="mt-2"><form action="{{ url_for('add_default_categories', tournament_id=tournament.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline">Adicionar Padrões (Futsal, Vôlei, Basquete, etc.)</button></form></div>
+</div>
+
+{# Edit Category Modals #}
+{% for c in categories %}
+<div class="modal fade" id="editCat{{ c.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Editar: {{ c.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<form method="post" action="{{ url_for('edit_category', tournament_id=tournament.id, cat_id=c.id) }}" novalidate>
+<div class="modal-body">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="field"><label>Nome</label><input name="name" class="input" value="{{ c.name }}" required></div>
+<div class="field"><label>Descrição</label><textarea name="description" class="input" rows="2">{{ c.description }}</textarea></div>
+<div class="form-row">
+<div class="field"><label>Máx. integrantes/equipe</label><input name="max_members" type="number" class="input" value="{{ c.max_team_members }}" min="1" max="50" required></div>
+<div class="field"><label>Máx. equipes (vagas, 0=sem limite)</label><input name="max_teams" type="number" class="input" value="{{ c.max_teams }}" min="0" max="64" required></div>
+<div class="field"><label>Máx. cabeças de chave</label><input name="max_seeds" type="number" class="input" value="{{ c.max_seeds }}" min="1" max="4" required></div>
+</div>
+</div>
+<div class="modal-footer"><button class="btn btn-primary">Salvar</button><button class="btn" data-bs-dismiss="modal">Cancelar</button></div>
+</form>
+</div></div>
+</div>
+{% endfor %}
+
+{% elif active_tab == 'classes' %}
+{# CLASSES / SÉRIES #}
+<div class="card">
+<h3>Nova Turma/Série</h3>
+<form method="post" action="{{ url_for('classes', tournament_id=tournament.id) }}" novalidate>{{ class_form.hidden_tag() }}
+<div class="form-row">
+<div class="field"><label for="series_number">Série</label>{{ class_form.series_number(class="input") }}</div>
+<div class="field"><label for="letter">Turma/Letra</label>{{ class_form.letter(class="input", placeholder="A, B, C...") }}</div>
+</div>
+<button type="submit" class="btn btn-primary">Adicionar</button>
+</form>
+</div>
+
+<div class="card mt-2">
+<h3>Turmas/Séries Cadastradas</h3>
+{% if classes %}
+<table class="table">
+<thead><tr><th>Série</th><th>Turma</th><th>Nome Completo</th><th>Equipes</th><th>Ações</th></tr></thead>
+<tbody>
+{% for c in classes %}
+<tr>
+<td>{{ c.series_number }}ª Série</td>
+<td>{{ c.letter.upper() }}</td>
+<td><strong>{{ c.name }}</strong>{% if c.is_custom %} <span class="badge badge-custom">Personalizada</span>{% endif %}</td>
+<td>{{ c.teams.filter_by(is_active=True).count() }}</td>
+<td>
+<form action="{{ url_for('delete_class', tournament_id=tournament.id, cid=c.id) }}" method="post" style="display:inline" onsubmit="return confirm('Remover esta turma?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger btn-sm">Remover</button></form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhuma turma. Adicione acima ou use o botão abaixo.</p>{% endif %}
+<div class="mt-2"><form action="{{ url_for('add_default_classes', tournament_id=tournament.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline">Adicionar Padrões (1ª A, 1ª B, 2ª A, 2ª B, 3ª A, 3ª B)</button></form></div>
+</div>
+
+{% elif active_tab == 'teams' %}
+{# TEAMS #}
+<div class="card">
+<h3>Nova Equipe</h3>
+<form method="post" action="{{ url_for('create_team', tournament_id=tournament.id) }}" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="form-row">
+<div class="field"><label>Nome da Equipe</label><input name="name" class="input" placeholder="Ex: Leões da 1ª A" required></div>
+<div class="field"><label>URL da Imagem/Logo (opcional)</label><input name="image_url" class="input" placeholder="https://exemplo.com/logo.png" onchange="previewImage(this, 'previewSingle')"></div>
+<div class="field"><label>Modalidade</label>
+<select name="category_id" class="input" required>
+<option value="">Selecione...</option>
+{% for c in categories %}
+<option value="{{ c.id }}">{{ c.name }}</option>
+{% endfor %}
+</select>
+</div>
+<div class="field"><label>Série</label>
+<select name="series_number" class="input" required>
+<option value="">Selecione...</option>
+<option value="1">1ª Série</option>
+<option value="2">2ª Série</option>
+<option value="3">3ª Série</option>
+</select>
+</div>
+<div class="field"><label>Letra da Turma</label><input name="letter" class="input" placeholder="A, B, C..." maxlength="2" required></div>
+</div>
+<div class="field"><label>Preview</label><img id="previewSingle" src="" alt="Preview" style="max-height:80px;max-width:100%;border-radius:4px;border:1px solid var(--border-color);display:none;"></div>
+<button type="submit" class="btn btn-primary">Criar Equipe</button>
+</form>
+</div>
+
+{# MULTI CREATE TEAMS - Vários nomes de uma vez #}
+<div class="card mt-2">
+<h3>Criar Várias Equipes (nomes personalizados)</h3>
+<p class="muted small">Cole uma lista de nomes (um por linha). Cada equipe será criada sem turma — o admin ou o convidado atribui a série/turma depois. Respeita o limite de vagas da modalidade.</p>
+<form method="post" action="{{ url_for('multi_create_teams', tournament_id=tournament.id) }}" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="form-row">
+<div class="field"><label>Modalidade</label>
+<select name="category_id" class="input" required>
+<option value="">Selecione...</option>
+{% for c in categories %}
+<option value="{{ c.id }}">{{ c.name }}{% if c.has_team_limit %} (máx {{ c.max_teams }} — {{ c.teams_remaining }} livres){% endif %}</option>
+{% endfor %}
+</select>
+</div>
+<div class="field"><label>URL da Imagem (opcional, mesma para todas)</label><input name="image_url" class="input" placeholder="https://exemplo.com/logo.png" onchange="previewImage(this, 'previewMulti')"></div>
+</div>
+<div class="field"><label>Preview</label><img id="previewMulti" src="" alt="Preview" style="max-height:80px;max-width:100%;border-radius:4px;border:1px solid var(--border-color);display:none;"></div>
+<div class="field">
+<label>Nomes (um por linha)</label>
+<textarea name="names" class="input" rows="6" placeholder="Leões da 1ª A
+Tigres da 2ª B
+Águias da 3ª A
+Falcões
+Cobras
+Tubarões
+Lobos" required></textarea>
+<small class="muted">Máx 20 nomes. Mín. 3 caracteres cada. Equipes criadas sem turma — edite depois para atribuir série/turma.</small>
+</div>
+<button type="submit" class="btn btn-outline">Criar Equipes</button>
+</form>
+</div>
+
+{% for cat in categories %}
+<div class="card mt-2">
+<h3>{{ cat.name }} <span class="badge">{{ teams_by_cat.get(cat.id, [])|length }} equipes</span></h3>
+{% set tlist = teams_by_cat.get(cat.id, []) %}
+{% if tlist %}
+<table class="table">
+<thead><tr><th>Logo</th><th>Equipe</th><th>Turma/Série</th><th>Integrantes</th><th>Seed</th><th>Status</th><th>Ações</th></tr></thead>
+<tbody>
+{% for t in tlist %}
+<tr {% if t.disqualified %}class="disqualified-row" style="opacity:.6;"{% endif %}>
+<td>{% if t.image_url %}<img src="{{ t.image_url }}" alt="{{ t.name }}" style="width:32px;height:32px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td><strong>{{ t.name }}</strong></td>
+<td>{{ t.get_display_class() }}</td>
+<td>{{ t.member_count }}/{{ t.max_allowed }} <a href="#" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#members{{ t.id }}">Gerenciar</a></td>
+<td>{% if t.is_seed %}<span class="badge badge-seed">{{ t.seed_position }}ª</span>{% else %}-{% endif %}</td>
+<td>{% if t.disqualified %}<span class="badge badge-danger" title="{{ t.disqualified_reason or 'Sem motivo' }}">Desclassificada</span>{% else %}<span class="badge badge-success">Ativa</span>{% endif %}</td>
+<td>
+<a href="#" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#editTeam{{ t.id }}">Editar</a>
+<a href="#" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#resetTeam{{ t.id }}">Resetar</a>
+{% if not t.disqualified %}
+<a href="#" class="btn btn-sm btn-warning" data-bs-toggle="modal" data-bs-target="#disqualifyTeam{{ t.id }}">Desclassificar</a>
+{% else %}
+<form action="{{ url_for('requalify_team', tournament_id=tournament.id, team_id=t.id) }}" method="post" style="display:inline" onsubmit="return confirm('Requalificar esta equipe?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-success btn-sm">Requalificar</button></form>
+{% endif %}
+<form action="{{ url_for('delete_team', tournament_id=tournament.id, team_id=t.id) }}" method="post" style="display:inline" onsubmit="return confirm('Excluir equipe?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger btn-sm">Excluir</button></form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhuma equipe nesta modalidade.</p>{% endif %}
+</div>
+{% endfor %}
+
+{# Team Modals #}
+{% for cat in categories %}
+{% for t in teams_by_cat.get(cat.id, []) %}
+{# Members Modal #}
+<div class="modal fade" id="members{{ t.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Integrantes: {{ t.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<div class="modal-body">
+<ul class="member-list" id="membersList{{ t.id }}">
+{% for m in t.members %}
+<li data-mid="{{ m.id }}"><span>{{ m.name }} <small class="muted">({{ m.role }})</small></span><button class="btn btn-danger btn-sm" onclick="deleteMember({{ tournament.id }}, {{ t.id }}, {{ m.id }})">Remover</button></li>
+{% endfor %}
+</ul>
+<hr>
+<form onsubmit="addMember(event, {{ tournament.id }}, {{ t.id }})"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="form-row">
+<div class="field flex-1"><label>Nome</label><input name="name" class="input" required></div>
+<div class="field"><label>Função</label><select name="role" class="input"><option value="Jogador">Jogador</option><option value="Capitão">Capitão</option><option value="Técnico">Técnico</option><option value="Auxiliar">Auxiliar</option></select></div>
+</div>
+<button type="submit" class="btn btn-primary w-100">Adicionar</button>
+</form>
+</div>
+</div></div>
+</div>
+
+{# Edit Team Modal #}
+<div class="modal fade" id="editTeam{{ t.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Editar: {{ t.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<form method="post" action="{{ url_for('edit_team', tournament_id=tournament.id, team_id=t.id) }}" novalidate>
+<div class="modal-body">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="field"><label>Nome</label><input name="name" class="input" value="{{ t.name }}" required></div>
+<div class="field"><label>URL da Imagem/Logo (opcional)</label><input name="image_url" class="input" value="{{ t.image_url or '' }}" placeholder="https://exemplo.com/logo.png" onchange="previewImage(this, 'preview{{ t.id }}')"></div>
+{% if t.image_url %}
+<div class="field"><label>Preview</label><img id="preview{{ t.id }}" src="{{ t.image_url }}" alt="Preview" style="max-height:80px;max-width:100%;border-radius:4px;border:1px solid var(--border-color);"></div>
+{% else %}
+<div class="field"><label>Preview</label><img id="preview{{ t.id }}" src="" alt="Preview" style="max-height:80px;max-width:100%;border-radius:4px;border:1px solid var(--border-color);display:none;"></div>
+{% endif %}
+<div class="field"><label>Turma/Série</label>
+<select name="class_id" class="input">
+<option value="0">Sem turma</option>
+{% for c in classes %}
+<option value="{{ c.id }}" {% if t.school_class_id == c.id %}selected{% endif %}>{{ c.name }} ({{ c.series }})</option>
+{% endfor %}
+</select>
+</div>
+<div class="field"><label>Nome personalizado (opcional)</label><input name="custom_class" class="input" value="{{ t.custom_class_name or '' }}" placeholder="Ex: Turma Especial"></div>
+</div>
+<div class="modal-footer"><button class="btn btn-primary">Salvar</button><button class="btn" data-bs-dismiss="modal">Cancelar</button></div>
+</form>
+</div></div>
+</div>
+
+{# Reset Team Modal #}
+<div class="modal fade" id="resetTeam{{ t.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Resetar Inscrição: {{ t.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<div class="modal-body"><p class="muted">{{ FM.TEAM_RESET }}</p></div>
+<form method="post" action="{{ url_for('reset_team', tournament_id=tournament.id, team_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true">
+<div class="modal-footer"><button class="btn btn-danger">Confirmar Reset</button><button class="btn" data-bs-dismiss="modal">Cancelar</button></div>
+</form>
+</div></div>
+</div>
+
+{# Disqualify Team Modal #}
+<div class="modal fade" id="disqualifyTeam{{ t.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Desclassificar Equipe: {{ t.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<form method="post" action="{{ url_for('disqualify_team', tournament_id=tournament.id, team_id=t.id) }}" novalidate>
+<div class="modal-body">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<p class="muted">A equipe será marcada como desclassificada, removida das chaves e rankings. Ação reversível.</p>
+<div class="field"><label>Motivo (opcional)</label><textarea name="reason" class="input" rows="3" placeholder="Ex: Quebra de regra, WO, documento irregular..."></textarea></div>
+</div>
+<div class="modal-footer"><button class="btn btn-warning">Confirmar Desclassificação</button><button class="btn" data-bs-dismiss="modal">Cancelar</button></div>
+</form>
+</div></div>
+</div>
+{% endfor %}
+{% endfor %}
+
+{% elif active_tab == 'seeds' %}
+{# GLOBAL SEEDS #}
+<div class="card">
+<h3>Definir Cabeças de Chave Globais (Máx. 4 para o campeonato inteiro)</h3>
+<p class="muted">As cabeças de chave se aplicam à chave global única do torneio. Posições 1, 2, 3, 4 seguem separação padrão de bracket.</p>
+
+{% if global_seeds %}
+<table class="table">
+<thead><tr><th>Posição</th><th>Logo</th><th>Equipe</th><th>Modalidade</th><th>Turma</th><th>Ação</th></tr></thead>
+<tbody>
+{% for s in global_seeds %}
+<tr>
+<td><strong>{{ s.position }}ª</strong></td>
+<td>{% if s.team.image_url %}<img src="{{ s.team.image_url }}" alt="{{ s.team.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td>{{ s.team.name }}</td>
+<td>{{ s.team.category.name }}</td>
+<td>{{ s.team.get_display_class() }}</td>
+<td><form action="{{ url_for('remove_global_seed', tournament_id=tournament.id, sid=s.id) }}" method="post" style="display:inline" onsubmit="return confirm('Remover esta cabeça de chave?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-sm">Remover</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhuma cabeça de chave definida.</p>{% endif %}
+</div>
+
+<div class="card mt-2">
+<h3>Adicionar Cabeça de Chave</h3>
+<form method="post" action="{{ url_for('add_global_seed', tournament_id=tournament.id) }}" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="form-row">
+<div class="field"><label>Equipe (agrupada por Série/Turma)</label>
+<select name="team_id" class="input" required>
+<option value="">Selecione...</option>
+{% for key in teams_by_series.keys()|sort %}
+{% set grp = teams_by_series[key] %}
+<optgroup label="{{ grp.label }}">
+{% for t in grp.teams %}
+<option value="{{ t.id }}">{{ t.name }} ({{ t.category.name }})</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
+</select>
+</div>
+<div class="field"><label>Posição</label>
+<select name="position" class="input" required>
+<option value="">Selecione...</option>
+{% for p in available_positions %}
+<option value="{{ p }}">{{ p }}ª</option>
+{% endfor %}
+</select>
+</div>
+</div>
+<button type="submit" class="btn btn-primary" {% if not available_positions %}disabled{% endif %}>Definir</button>
+</form>
+{% if not available_positions %}<p class="muted mt-1">Todas as 4 posições estão ocupadas.</p>{% endif %}
+</div>
+
+{% elif active_tab == 'brackets' %}
+{# GLOBAL BRACKETS #}
+<div class="card">
+<div class="card-header-row">
+<h3>Chave Global do Campeonato</h3>
+{% if brackets_exist %}
+<div class="export-buttons">
+<a href="{{ url_for('export_bracket_pdf', tournament_id=tournament.id) }}" class="btn btn-outline btn-sm" target="_blank">📄 PDF</a>
+<a href="{{ url_for('export_ranking_pdf', tournament_id=tournament.id) }}" class="btn btn-outline btn-sm" target="_blank">📄 Ranking PDF</a>
+<a href="{{ url_for('export_ranking_excel', tournament_id=tournament.id) }}" class="btn btn-primary btn-sm" target="_blank">📊 Excel</a>
+</div>
+{% endif %}
+</div>
+<p class="muted">Total de equipes no torneio: <strong>{{ total_teams }}</strong></p>
+
+{% if not brackets_exist %}
+<div class="text-center py-4">
+<p>Nenhuma chave gerada ainda.</p>
+<form method="post" action="{{ url_for('gen_global_brackets', tournament_id=tournament.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary">Gerar Chave Global</button></form>
+</div>
+{% else %}
+<div class="bracket-container">
+{% for rnum in rounds.keys()|sort %}
+<div class="bracket-round" data-round="{{ rnum }}">
+<h4>Rodada {{ rnum }}</h4>
+{% for m in rounds[rnum] %}
+<div class="bracket-match {% if m.is_finished %}finished{% endif %} {% if m.is_bye %}bye{% endif %}" data-match="{{ m.id }}">
+<div class="match-teams">
+<div class="team-slot {% if m.team1_id and m.winner_id == m.team1_id %}winner{% endif %}">
+{% if m.team1 %}
+{% if m.team1.image_url %}<img src="{{ m.team1.image_url }}" alt="{{ m.team1.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:4px;">{% endif %}
+<span class="team-name">{{ m.team1.name }}</span>
+<span class="team-class">{{ m.team1.get_display_class() }}</span>
+{% else %}<span class="team-name">—</span>{% endif %}
+{% if m.team1_id %}<span class="score-input"><input type="number" min="0" max="999" value="{{ m.get_score(m.team1_id) }}" data-match="{{ m.id }}" data-team="{{ m.team1_id }}"></span>{% endif %}
+</div>
+<div class="vs">vs</div>
+<div class="team-slot {% if m.team2_id and m.winner_id == m.team2_id %}winner{% endif %}">
+{% if m.team2 %}
+{% if m.team2.image_url %}<img src="{{ m.team2.image_url }}" alt="{{ m.team2.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:4px;">{% endif %}
+<span class="team-name">{{ m.team2.name }}</span>
+<span class="team-class">{{ m.team2.get_display_class() }}</span>
+{% else %}<span class="team-name">BYE</span>{% endif %}
+{% if m.team2_id %}<span class="score-input"><input type="number" min="0" max="999" value="{{ m.get_score(m.team2_id) }}" data-match="{{ m.id }}" data-team="{{ m.team2_id }}"></span>{% endif %}
+</div>
+</div>
+{% if m.team1_id and m.team2_id and not m.is_finished %}
+<div class="match-actions"><button class="btn btn-sm" onclick="submitScore({{ m.id }})">Confirmar Placar</button></div>
+{% elif m.is_finished %}
+<div class="match-result"><span class="badge badge-winner">Finalizado</span> {% if m.winner %}Vencedor: <strong>{{ m.winner.name }}</strong>{% endif %}</div>
+{% elif m.is_bye %}
+<div class="match-result"><span class="badge">Avança automaticamente</span></div>
+{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endfor %}
+</div>
+
+<div class="mt-3">
+<form method="post" action="{{ url_for('clear_global_brackets_route', tournament_id=tournament.id) }}" onsubmit="return confirm('{{ FM.BRACKETS_CLEAR }}')" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger">Limpar Chave Global</button></form>
+</div>
+{% endif %}
+</div>
+
+{% elif active_tab == 'category_brackets' %}
+{# CATEGORY / MODALIDADE BRACKETS #}
+<div class="card">
+<h3>Chaves por Modalidade</h3>
+<p class="muted">Gere e gerencie chaves de eliminação separadas para cada modalidade.</p>
+
+<div class="form-row">
+<div class="field">
+<label>Selecione a Modalidade</label>
+<form method="get" style="display:inline">
+<select name="cat_id" class="input" onchange="this.form.submit()">
+<option value="">-- Escolha uma modalidade --</option>
+{% for c in categories %}
+<option value="{{ c.id }}" {% if selected_cat and selected_cat.id == c.id %}selected{% endif %}>{{ c.name }} ({{ c.teams.filter_by(is_active=True, disqualified=False).count() }} equipes)</option>
+{% endfor %}
+</select>
+</form>
+</div>
+</div>
+
+{% if selected_cat %}
+<hr>
+<div class="card-header-row">
+<h4>Chave: {{ selected_cat.name }}</h4>
+{% if brackets_exist %}
+<div class="export-buttons">
+<a href="{{ url_for('export_category_bracket_pdf', tournament_id=tournament.id, cat_id=selected_cat.id) }}" class="btn btn-outline btn-sm" target="_blank">📄 PDF</a>
+<a href="{{ url_for('export_category_ranking_excel', tournament_id=tournament.id, cat_id=selected_cat.id) }}" class="btn btn-primary btn-sm" target="_blank">📊 Excel</a>
+</div>
+{% endif %}
+</div>
+<p class="muted">Equipes ativas: <strong>{{ total_teams }}</strong> {% if selected_cat.has_team_limit %}/ {{ selected_cat.max_teams }} vagas{% endif %}</p>
+
+{% if not brackets_exist %}
+<div class="text-center py-4">
+<p>Nenhuma chave gerada para esta modalidade.</p>
+<form method="post" action="{{ url_for('gen_category_brackets', tournament_id=tournament.id, cat_id=selected_cat.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary">Gerar Chave de {{ selected_cat.name }}</button></form>
+</div>
+{% else %}
+<div class="bracket-container">
+{% for rnum in rounds.keys()|sort %}
+<div class="bracket-round" data-round="{{ rnum }}">
+<h4>Rodada {{ rnum }}</h4>
+{% for m in rounds[rnum] %}
+<div class="bracket-match {% if m.is_finished %}finished{% endif %} {% if m.is_bye %}bye{% endif %}" data-match="{{ m.id }}">
+<div class="match-teams">
+<div class="team-slot {% if m.team1_id and m.winner_id == m.team1_id %}winner{% endif %}">
+{% if m.team1 %}
+{% if m.team1.image_url %}<img src="{{ m.team1.image_url }}" alt="{{ m.team1.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:4px;">{% endif %}
+<span class="team-name">{{ m.team1.name }}</span>
+<span class="team-class">{{ m.team1.get_display_class() }}</span>
+{% else %}<span class="team-name">—</span>{% endif %}
+{% if m.team1_id %}<span class="score-input"><input type="number" min="0" max="999" value="{{ m.get_score(m.team1_id) }}" data-match="{{ m.id }}" data-team="{{ m.team1_id }}"></span>{% endif %}
+</div>
+<div class="vs">vs</div>
+<div class="team-slot {% if m.team2_id and m.winner_id == m.team2_id %}winner{% endif %}">
+{% if m.team2 %}
+{% if m.team2.image_url %}<img src="{{ m.team2.image_url }}" alt="{{ m.team2.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:4px;">{% endif %}
+<span class="team-name">{{ m.team2.name }}</span>
+<span class="team-class">{{ m.team2.get_display_class() }}</span>
+{% else %}<span class="team-name">BYE</span>{% endif %}
+{% if m.team2_id %}<span class="score-input"><input type="number" min="0" max="999" value="{{ m.get_score(m.team2_id) }}" data-match="{{ m.id }}" data-team="{{ m.team2_id }}"></span>{% endif %}
+</div>
+</div>
+{% if m.team1_id and m.team2_id and not m.is_finished %}
+<div class="match-actions"><button class="btn btn-sm" onclick="submitScore({{ m.id }})">Confirmar Placar</button></div>
+{% elif m.is_finished %}
+<div class="match-result"><span class="badge badge-winner">Finalizado</span> {% if m.winner %}Vencedor: <strong>{{ m.winner.name }}</strong>{% endif %}</div>
+{% elif m.is_bye %}
+<div class="match-result"><span class="badge">Avança automaticamente</span></div>
+{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endfor %}
+</div>
+
+<div class="mt-3">
+<form method="post" action="{{ url_for('clear_category_brackets', tournament_id=tournament.id, cat_id=selected_cat.id) }}" onsubmit="return confirm('Limpar chave de {{ selected_cat.name }}?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger">Limpar Chave</button></form>
+</div>
+{% endif %}
+{% endif %}
+</div>
+
+{% elif active_tab == 'ranking' %}
+{# GLOBAL RANKING #}
+<div class="card">
+<div class="card-header-row">
+<h3>Ranking Global do Campeonato</h3>
+{% if ranks %}
+<div class="export-buttons">
+<a href="{{ url_for('export_ranking_pdf', tournament_id=tournament.id) }}" class="btn btn-outline btn-sm" target="_blank">📄 PDF</a>
+<a href="{{ url_for('export_ranking_excel', tournament_id=tournament.id) }}" class="btn btn-primary btn-sm" target="_blank">📊 Excel</a>
+</div>
+{% endif %}
+</div>
+<p class="muted">Ranking unificado de todas as equipes de todas as modalidades.</p>
+
+{% if ranks %}
+<table class="table">
+<thead><tr><th>Pos.</th><th>Logo</th><th>Equipe</th><th>Modalidade</th><th>Turma</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>Ações</th></tr></thead>
+<tbody>
+{% for r in ranks %}
+<tr {% if r.is_manual %}class="manual"{% endif %}>
+<td><strong>{{ r.position or '—' }}</strong></td>
+<td>{% if r.team.image_url %}<img src="{{ r.team.image_url }}" alt="{{ r.team.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td>{{ r.team.name }}</td>
+<td>{{ r.team.category.name }}</td>
+<td>{{ r.team.get_display_class() }}</td>
+<td>{{ r.points }}</td>
+<td>{{ r.matches_played }}</td>
+<td>{{ r.wins }}</td>
+<td>{{ r.draws }}</td>
+<td>{{ r.losses }}</td>
+<td>{{ r.goals_for }}</td>
+<td>{{ r.goals_against }}</td>
+<td>{{ r.goal_difference }}</td>
+<td>
+<a href="#" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#editRank{{ r.id }}">Editar</a>
+{% if r.is_manual %}<span class="badge badge-manual">Manual</span>{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhum ranking gerado. Crie equipes e gere a chave.</p>{% endif %}
+</div>
+
+{# Edit Ranking Modals #}
+{% for r in ranks %}
+<div class="modal fade" id="editRank{{ r.id }}" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5>Editar Ranking: {{ r.team.name }}</h5><button class="modal-close" data-bs-dismiss="modal">&times;</button></div>
+<form method="post" action="{{ url_for('edit_ranking', tournament_id=tournament.id, rid=r.id) }}" novalidate>
+<div class="modal-body">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="form-row">
+<div class="field"><label>Pontos</label><input name="points" type="number" class="input" value="{{ r.points }}" min="0"></div>
+<div class="field"><label>Vitórias</label><input name="wins" type="number" class="input" value="{{ r.wins }}" min="0"></div>
+<div class="field"><label>Empates</label><input name="draws" type="number" class="input" value="{{ r.draws }}" min="0"></div>
+<div class="field"><label>Derrotas</label><input name="losses" type="number" class="input" value="{{ r.losses }}" min="0"></div>
+</div>
+<div class="form-row">
+<div class="field"><label>Gols Pró</label><input name="gf" type="number" class="input" value="{{ r.goals_for }}" min="0"></div>
+<div class="field"><label>Gols Contra</label><input name="ga" type="number" class="input" value="{{ r.goals_against }}" min="0"></div>
+</div>
+<p class="muted"><small>SG será calculado automaticamente (GP - GC). Marcado como ranking manual.</small></p>
+</div>
+<div class="modal-footer"><button class="btn btn-primary">Salvar</button><button class="btn" data-bs-dismiss="modal">Cancelar</button></div>
+</form>
+</div></div>
+</div>
+{% endfor %}
+
+{% elif active_tab == 'admin' %}
+{# ADMIN HELPERS #}
+<div class="card">
+<h3>Auxiliares do Torneio</h3>
+{% if helpers %}
+<table class="table">
+<thead><tr><th>Usuário</th><th>Email</th><th>Nome</th><th>Ação</th></tr></thead>
+<tbody>
+{% for h in helpers %}
+<tr><td>{{ h.username }}</td><td>{{ h.email }}</td><td>{{ h.full_name }}</td><td><form action="{{ url_for('remove_helper', tournament_id=tournament.id, uid=h.id) }}" method="post" style="display:inline" onsubmit="return confirm('Remover auxiliar?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger btn-sm">Remover</button></form></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhum auxiliar.</p>{% endif %}
+</div>
+
+<div class="card mt-2">
+<h3>Adicionar Auxiliar</h3>
+<form method="post" action="{{ url_for('add_helper', tournament_id=tournament.id) }}" novalidate><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="field"><label>Usuário</label>
+<select name="user_id" class="input" required>
+<option value="">Selecione...</option>
+{% for u in all_users %}
+{% if u not in helpers %}
+<option value="{{ u.id }}">{{ u.username }} ({{ u.full_name }})</option>
+{% endif %}
+{% endfor %}
+</select>
+</div>
+<button type="submit" class="btn btn-primary">Adicionar</button>
+</form>
+</div>
+
+{% elif active_tab == 'wall' %}
+{# WALL / MURAL #}
+<div class="card">
+<h3>Nova Publicação</h3>
+<form method="post" action="{{ url_for('wall', tournament_id=tournament.id) }}" novalidate>{{ wall_form.hidden_tag() }}
+<div class="field"><label for="title">Título (opcional)</label>{{ wall_form.title(class="input") }}</div>
+<div class="field"><label for="content">Conteúdo</label>{{ wall_form.content(class="input", rows=4) }}</div>
+<div class="form-row">
+<div class="field checkbox">{{ wall_form.is_ann() }}<label for="is_ann">Fixar como comunicado (aparece no topo)</label></div>
+<div class="field checkbox">{{ wall_form.is_pub() }}<label for="is_pub">Público para convidados</label></div>
+</div>
+<button type="submit" class="btn btn-primary">Publicar</button>
+</form>
+</div>
+
+<div class="card mt-2">
+<h3>Publicações</h3>
+{% if posts %}
+<ul class="post-list">
+{% for p in posts %}
+<li class="{% if p.is_announcement %}announcement{% endif %}">
+<div class="post-header">
+<strong>{{ p.title or 'Sem título' }}</strong>
+<div>
+<span class="badge {% if p.is_announcement %}badge-ann{% endif %}">{{ 'Comunicado' if p.is_announcement else 'Normal' }}</span>
+<span class="badge {% if p.is_public %}badge-pub{% else %}badge-priv{% endif %}">{{ 'Público' if p.is_public else 'Interno' }}</span>
+</div>
+</div>
+<p>{{ p.content }}</p>
+<div class="post-meta"><small>{{ p.author.full_name }} · {{ p.created_at.strftime('%d/%m/%Y %H:%M') }}</small></div>
+<form action="{{ url_for('delete_wall_post', tournament_id=tournament.id, pid=p.id) }}" method="post" style="display:inline;margin-top:.5rem" onsubmit="return confirm('Excluir publicação?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger btn-sm">Excluir</button></form>
+</li>
+{% endfor %}
+</ul>
+{% else %}<p class="muted">Nenhuma publicação.</p>{% endif %}
+</div>
+
+{% elif active_tab == 'test' %}
+{# TEST CHAMPIONSHIP #}
+<div class="card">
+<h3>Simulador de Campeonato</h3>
+<p class="muted">Gera a chave global (se não existir), simula placares aleatórios em todas as partidas e calcula o ranking final.</p>
+<div class="mt-2">
+<form method="post" action="{{ url_for('test_simulate', tournament_id=tournament.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary">Simular Campeonato Completo</button></form>
+<form method="post" action="{{ url_for('test_clear', tournament_id=tournament.id) }}" onsubmit="return confirm('Limpar tudo: chaves, seeds, rankings?')" style="display:inline;margin-left:.5rem"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="true"><button class="btn btn-danger">Limpar Tudo</button></form>
+</div>
+{% if tournament.brackets_generated_at %}
+<div class="mt-3"><p class="muted">Última simulação: {{ tournament.brackets_generated_at.strftime('%d/%m/%Y %H:%M') }}</p></div>
+{% endif %}
+</div>
+
+{% elif active_tab == 'summary' %}
+{# RESUMO FINAL DO CAMPEONATO #}
+<div class="card">
+<div class="card-header-row">
+<h3>Resumo Final do Campeonato</h3>
+<div class="export-buttons">
+<a href="{{ url_for('export_summary_pdf', tournament_id=tournament.id) }}" class="btn btn-primary btn-sm" target="_blank">📄 Baixar Resumo Completo (PDF)</a>
+</div>
+</div>
+
+<div style="background:#dcfce7;border:1px solid #86efac;color:#166534;padding:1rem;border-radius:var(--radius-md);margin-bottom:1.5rem;text-align:center;">
+<h4 style="margin:0 0 .5rem;">🏆 CAMPEONATO ENCERRADO</h4>
+<p style="margin:0;">Encerrado em <strong>{{ tournament.finished_at.strftime('%d/%m/%Y às %H:%M') if tournament.finished_at else 'N/A' }}</strong> · Código: <strong>{{ tournament.access_code }}</strong></p>
+</div>
+
+{# Estatísticas Gerais #}
+<div class="card mt-2">
+<h4>📊 Estatísticas Gerais</h4>
+<dl class="stats">
+<dt>Total de Equipes</dt><dd>{{ total_teams }}</dd>
+<dt>Total de Partidas</dt><dd>{{ total_matches }}</dd>
+<dt>Partidas Finalizadas</dt><dd>{{ finished_matches }}</dd>
+<dt>Total de Gols</dt><dd>{{ total_goals }}</dd>
+<dt>Média de Gols/Partida</dt><dd>{{ '%.2f' % (total_goals/finished_matches) if finished_matches > 0 else '0.00' }}</dd>
+</dl>
+</div>
+
+{# Pódio Global (Top 3) #}
+<div class="card mt-2">
+<h4>🏅 Pódio Global (Top 3)</h4>
+{% if top3 %}
+<table class="table">
+<thead><tr><th>Pos.</th><th>Logo</th><th>Equipe</th><th>Modalidade</th><th>Turma</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th></tr></thead>
+<tbody>
+{% for r in top3 %}
+<tr style="background:{% if loop.index == 1 %}#fffbeb{% elif loop.index == 2 %}#f1f5f9{% else %}#fef3c7{% endif %};">
+<td><strong>{% if loop.index == 1 %}🥇{% elif loop.index == 2 %}🥈{% else %}🥉{% endif %} {{ r.position }}</strong></td>
+<td>{% if r.team.image_url %}<img src="{{ r.team.image_url }}" alt="{{ r.team.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td>{{ r.team.name }}</td>
+<td>{{ r.team.category.name }}</td>
+<td>{{ r.team.get_display_class() }}</td>
+<td>{{ r.points }}</td>
+<td>{{ r.matches_played }}</td>
+<td>{{ r.wins }}</td>
+<td>{{ r.draws }}</td>
+<td>{{ r.losses }}</td>
+<td>{{ r.goals_for }}</td>
+<td>{{ r.goals_against }}</td>
+<td>{{ r.goal_difference }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Ranking não disponível.</p>{% endif %}
+</div>
+
+{# Campeões por Modalidade #}
+<div class="card mt-2">
+<h4>🏆 Campeões por Modalidade</h4>
+{% if cats_stats %}
+<table class="table">
+<thead><tr><th>Modalidade</th><th>Equipes</th><th>Partidas</th><th>Gols</th><th>Campeão</th></tr></thead>
+<tbody>
+{% for cs in cats_stats %}
+<tr>
+<td><strong>{{ cs.category.name }}</strong></td>
+<td>{{ cs.teams_count }}</td>
+<td>{{ cs.matches_count }}</td>
+<td>{{ cs.goals_count }}</td>
+<td>{% if cs.champion %}{% if cs.champion.image_url %}<img src="{{ cs.champion.image_url }}" alt="{{ cs.champion.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:.5rem;">{% endif %}{{ cs.champion.name }}{% else %}<span class="muted">—</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Nenhuma modalidade com ranking.</p>{% endif %}
+</div>
+
+{# Maiores Marcadores (Equipes) #}
+<div class="card mt-2">
+<h4>⚽ Maiores Marcadores (Top 5 Equipes com Mais Gols)</h4>
+{% if top_scorers %}
+<table class="table">
+<thead><tr><th>Pos.</th><th>Logo</th><th>Equipe</th><th>Modalidade</th><th>Turma</th><th>GP</th><th>J</th><th>Média</th></tr></thead>
+<tbody>
+{% for idx, r in enumerate(top_scorers) %}
+<tr>
+<td>{{ idx+1 }}</td>
+<td>{% if r.team.image_url %}<img src="{{ r.team.image_url }}" alt="{{ r.team.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td>{{ r.team.name }}</td>
+<td>{{ r.team.category.name }}</td>
+<td>{{ r.team.get_display_class() }}</td>
+<td><strong>{{ r.goals_for }}</strong></td>
+<td>{{ r.matches_played }}</td>
+<td>{{ '%.2f' % (r.goals_for/r.matches_played) if r.matches_played > 0 else '0.00' }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Dados não disponíveis.</p>{% endif %}
+</div>
+
+{# Melhores Defesas #}
+<div class="card mt-2">
+<h4>🛡️ Melhores Defesas (Top 3 Menos Gols Sofridos)</h4>
+{% if best_defense %}
+<table class="table">
+<thead><tr><th>Pos.</th><th>Logo</th><th>Equipe</th><th>Modalidade</th><th>Turma</th><th>GC</th><th>J</th><th>Média</th></tr></thead>
+<tbody>
+{% for idx, r in enumerate(best_defense) %}
+<tr>
+<td>{{ idx+1 }}</td>
+<td>{% if r.team.image_url %}<img src="{{ r.team.image_url }}" alt="{{ r.team.name }}" style="width:24px;height:24px;object-fit:cover;border-radius:4px;">{% else %}—{% endif %}</td>
+<td>{{ r.team.name }}</td>
+<td>{{ r.team.category.name }}</td>
+<td>{{ r.team.get_display_class() }}</td>
+<td><strong>{{ r.goals_against }}</strong></td>
+<td>{{ r.matches_played }}</td>
+<td>{{ '%.2f' % (r.goals_against/r.matches_played) if r.matches_played > 0 else '0.00' }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">Dados não disponíveis.</p>{% endif %}
+</div>
+
+{# Chaves Finais - Resumo #}
+<div class="card mt-2">
+<h4>🗝️ Chaves Finais - Resumo</h4>
+<p class="muted">Visualize as chaves completas nas abas <strong>Chave Global</strong> e <strong>Chaves por Modalidade</strong>.</p>
+<div class="form-actions">
+<a href="{{ url_for('brackets', tournament_id=tournament.id) }}" class="btn btn-outline">Ver Chave Global</a>
+<a href="{{ url_for('category_brackets', tournament_id=tournament.id) }}" class="btn btn-outline">Ver Chaves por Modalidade</a>
+<a href="{{ url_for('ranking', tournament_id=tournament.id) }}" class="btn btn-primary">Ver Ranking Completo</a>
+</div>
+</div>
+
+{# Botão Reabrir #}
+<div class="card mt-2">
+<h4>🔓 Reabrir Campeonato</h4>
+<p class="muted">Se precisar fazer ajustes, pode reabrir o campeonato. Isso reativará inscrições e permitirá edições.</p>
+<form method="post" action="{{ url_for('reopen_tournament', tournament_id=tournament.id) }}" onsubmit="return confirm('Reabrir o campeonato? Isso permitirá novas edições e inscrições.')">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="confirm" value="true">
+<button type="submit" class="btn btn-success">Reabrir Campeonato</button>
+</form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Modal helpers (data-bs-* attributes handled by app.js)
+function addMember(event, tid, teamId) {
+  event.preventDefault();
+  const form = event.target;
+  const data = new FormData(form);
+  fetch(`/tournament/${tid}/team/${teamId}/member/add`, {method:'POST', body:data})
+    .then(r=>r.json()).then(d=>{
+      if(d.success){
+        const li = document.createElement('li');
+        li.dataset.mid = d.member.id;
+        li.innerHTML = `<span>${d.member.name} <small class="muted">(${d.member.role})</small></span><button class="btn btn-danger btn-sm" onclick="deleteMember(${tid}, ${teamId}, ${d.member.id})">Remover</button>`;
+        document.getElementById(`membersList${teamId}`).appendChild(li);
+        form.reset();
+      } else alert(d.error);
+    });
+}
+function deleteMember(tid, teamId, mid) {
+  if(!confirm('Remover integrante?')) return;
+  fetch(`/tournament/${tid}/team/${teamId}/member/${mid}/delete`, {method:'POST'})
+    .then(r=>r.json()).then(d=>{ if(d.success) document.querySelector(`[data-mid="${mid}"]`)?.remove(); });
+}
+function submitScore(mid) {
+  const inputs = document.querySelectorAll(`input[data-match="${mid}"]`);
+  const data = new FormData();
+  inputs.forEach(inp=>{ data.append('score'+(inp.dataset.team===inputs[0].dataset.team?'1':'2'), inp.value); });
+  fetch(`/tournament/{{ tournament.id }}/match/${mid}/score`, {method:'POST', body:data})
+    .then(r=>{ if(r.ok) location.reload(); else alert('Erro ao salvar placar'); });
+}
+</script>
+{% endblock %}
